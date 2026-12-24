@@ -27,6 +27,6 @@ jobs:
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: better-modlist-dev
+          name: legacy-mod-menu-dev
           path: |
             build/libs/*.jar
