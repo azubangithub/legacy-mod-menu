@@ -3,43 +3,34 @@ package com.terraformersmc.mod_menu.gui.widget.entries;
 import com.terraformersmc.mod_menu.ModMenu;
 import com.terraformersmc.mod_menu.gui.widget.ModListWidget;
 import com.terraformersmc.mod_menu.util.mod.Mod;
-import com.terraformersmc.mod_menu.util.mod.ModBadge;
-import com.terraformersmc.mod_menu.util.mod.ModSearch;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.ResourceLocation;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
-
 public class ParentEntry extends ModListEntry {
     private static final ResourceLocation PARENT_MOD_TEXTURE = new ResourceLocation(ModMenu.MOD_ID, "textures/gui/parent_mod.png");
-    protected List<Mod> children;
-    protected boolean hoveringIcon = false;
+    private final int shownChildren;
+    private final int allChildren;
 
-    public ParentEntry(Mod parent, List<Mod> children, ModListWidget list) {
+    public ParentEntry(Mod parent, ModListWidget list, int shownChildren, int allChildren) {
         super(parent, list);
-        this.children = children;
+        this.shownChildren = shownChildren;
+        this.allChildren = allChildren;
     }
 
     @Override
     public void drawEntry(int slotIndex, int x, int y, int listWidth, int slotHeight, int mouseX, int mouseY, boolean isSelected, float partialTicks) {
         super.drawEntry(slotIndex, x, y, listWidth, slotHeight, mouseX, mouseY, isSelected, partialTicks);
+        drawChildrenOverlay(this, x, y, mouseX, mouseY, shownChildren, allChildren);
+    }
 
+    static void drawChildrenOverlay(ModListEntry entry, int x, int y, int mouseX, int mouseY, int shownChildren, int allChildren) {
+        Minecraft client = entry.client;
         FontRenderer font = client.fontRenderer;
         int childrenBadgeHeight = font.FONT_HEIGHT;
         int childrenBadgeWidth = font.FONT_HEIGHT;
-
-        int shownChildren = ModSearch.search(list.getParent(), list.getParent().getSearchInput(), getChildren()).size();
-        int allChildren = 0;
-        for (Mod child : children) {
-            if (!child.isHidden() && (ModMenu.getConfig().showLibraries || !child.getBadges().contains(ModBadge.LIBRARY))) {
-                allChildren++;
-            }
-        }
 
         String str = (shownChildren == allChildren) ? String.valueOf(shownChildren) : (shownChildren + "/" + allChildren);
         int childrenWidth = font.getStringWidth(str) - 1;
@@ -61,15 +52,13 @@ public class ParentEntry extends ModListEntry {
 
         font.drawString(str, (int) (childrenBadgeX + (float) childrenBadgeWidth / 2 - (float) childrenWidth / 2), childrenBadgeY + 1, 0xCACACA, false);
 
-        this.hoveringIcon = mouseX >= x && mouseX <= x + iconSize && mouseY >= y && mouseY <= y + iconSize;
-        if (this.hoveringIcon) {
+        if (mouseX >= x && mouseX <= x + iconSize && mouseY >= y && mouseY <= y + iconSize) {
             Gui.drawRect(x, y, x + iconSize, y + iconSize, 0xA0909090);
-            int xOffset = list.getParent().showModChildren.contains(getMod().getId()) ? 32 : 0;
-            int yOffset = hoveringIcon ? 32 : 0;
+            int xOffset = entry.list.getParent().showModChildren.contains(entry.getMod().getId()) ? 32 : 0;
             GlStateManager.color(1.0F, 1.0F, 1.0F, 1.0F);
             GlStateManager.enableBlend();
             client.getTextureManager().bindTexture(PARENT_MOD_TEXTURE);
-            Gui.drawScaledCustomSizeModalRect(x, y, (float) xOffset, (float) yOffset, 32, 32, iconSize, iconSize, 256.0F, 256.0F);
+            Gui.drawScaledCustomSizeModalRect(x, y, (float) xOffset, 32.0F, 32, 32, iconSize, iconSize, 256.0F, 256.0F);
             GlStateManager.disableBlend();
         }
     }
@@ -98,21 +87,5 @@ public class ParentEntry extends ModListEntry {
             list.getParent().showModChildren.add(id);
         }
         list.filter(list.getParent().getSearchInput(), false, false);
-    }
-
-    public void setChildren(List<Mod> children) {
-        this.children = children;
-    }
-
-    public void addChildren(List<Mod> children) {
-        this.children.addAll(children);
-    }
-
-    public void addChildren(Mod... children) {
-        this.children.addAll(Arrays.asList(children));
-    }
-
-    public List<Mod> getChildren() {
-        return children != null ? children : new ArrayList<Mod>();
     }
 }

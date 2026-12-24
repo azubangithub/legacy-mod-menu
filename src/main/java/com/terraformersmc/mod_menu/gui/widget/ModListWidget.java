@@ -83,20 +83,12 @@ public class ModListWidget extends GuiListExtended implements Closeable {
         parent.updateSelectedEntry(entry);
     }
 
-    public void setSelected(ModListEntry entry) {
-        select(entry);
-    }
-
     public ModListEntry getSelected() {
         return selected;
     }
 
     public void setSelectedModId(String id) {
         this.selectedModId = id;
-    }
-
-    public String getSelectedModId() {
-        return this.selectedModId;
     }
 
     public List<ModListEntry> getEntries() {
@@ -126,56 +118,62 @@ public class ModListWidget extends GuiListExtended implements Closeable {
         filter(searchTerm, refresh, true);
     }
 
-    private boolean hasVisibleChildMods(Mod parent) {
-        List<Mod> children = ModMenu.PARENT_MAP.get(parent);
-        boolean hideLibraries = !ModMenu.getConfig().showLibraries;
+    private int countVisibleChildren(List<Mod> children, boolean hideLibraries) {
+        int count = 0;
         for (Mod child : children) {
             if (!child.isHidden() && (!hideLibraries || !child.getBadges().contains(ModBadge.LIBRARY))) {
-                return true;
+                count++;
             }
         }
-        return false;
+        return count;
     }
 
     public void filter(String searchTerm, boolean refresh, boolean reposition) {
         this.clearEntries();
-        Collection<Mod> allMods = new HashSet<Mod>();
-        for (Mod mod : ModMenu.MODS.values()) {
-            if (ModMenu.getConfig().configMode) {
-                if (!parent.getModHasConfigScreen(mod.getContainer())) {
-                    continue;
-                }
-            }
-            if (!mod.isHidden()) {
-                allMods.add(mod);
-            }
-        }
+        boolean hideLibraries = !ModMenu.getConfig().showLibraries;
 
         if (this.mods == null || refresh) {
-            this.mods = new ArrayList<Mod>(allMods);
-            this.mods.sort(ModMenu.getConfig().sorting.getComparator());
+            boolean configMode = ModMenu.getConfig().configMode;
+            List<Mod> refreshed = new ArrayList<Mod>(ModMenu.MODS.size());
+            for (Mod mod : ModMenu.MODS.values()) {
+                if (configMode && !parent.getModHasConfigScreen(mod.getContainer())) {
+                    continue;
+                }
+                if (!mod.isHidden()) {
+                    refreshed.add(mod);
+                }
+            }
+            refreshed.sort(ModMenu.getConfig().sorting.getComparator());
+            this.mods = refreshed;
         }
 
         List<Mod> matched = ModSearch.search(parent, searchTerm, this.mods);
+        Set<Mod> childMods = new HashSet<Mod>(ModMenu.PARENT_MAP.values());
 
         for (Mod mod : matched) {
             String modId = mod.getId();
 
-            if (mod.getBadges().contains(ModBadge.LIBRARY) && !ModMenu.getConfig().showLibraries) {
+            if (hideLibraries && mod.getBadges().contains(ModBadge.LIBRARY)) {
                 continue;
             }
 
-            if (!ModMenu.PARENT_MAP.values().contains(mod)) {
-                if (ModMenu.PARENT_MAP.containsKey(mod) && hasVisibleChildMods(mod)) {
-                    List<Mod> children = new ArrayList<Mod>(ModMenu.PARENT_MAP.get(mod));
+            if (!childMods.contains(mod)) {
+                List<Mod> rawChildren = ModMenu.PARENT_MAP.containsKey(mod) ? ModMenu.PARENT_MAP.get(mod) : null;
+                int allChildren = rawChildren != null ? countVisibleChildren(rawChildren, hideLibraries) : 0;
+                if (allChildren > 0) {
+                    boolean expanded = this.parent.showModChildren.contains(modId);
+                    List<Mod> children = new ArrayList<Mod>(rawChildren);
                     children.sort(ModMenu.getConfig().sorting.getComparator());
-                    ParentEntry parentEntry = new ParentEntry(mod, children, this);
+                    List<Mod> validChildren = expanded ? ModSearch.search(this.parent, searchTerm, children) : null;
+                    int shownChildren = expanded ? validChildren.size() : ModSearch.countMatches(this.parent, searchTerm, children);
+
+                    ParentEntry parentEntry = new ParentEntry(mod, this, shownChildren, allChildren);
                     this.addEntry(parentEntry);
 
-                    if (this.parent.showModChildren.contains(modId)) {
-                        List<Mod> validChildren = ModSearch.search(this.parent, searchTerm, children);
-                        for (Mod child : validChildren) {
-                            addChildMod(child, validChildren, parentEntry, Collections.singletonList((ModListEntry) parentEntry), searchTerm, 1);
+                    if (expanded) {
+                        List<ModListEntry> parentList = Collections.<ModListEntry>singletonList(parentEntry);
+                        for (int i = 0; i < validChildren.size(); i++) {
+                            addChildMod(validChildren.get(i), i == validChildren.size() - 1, parentEntry, parentList, searchTerm, hideLibraries);
                         }
                     }
                 } else {
@@ -184,13 +182,16 @@ public class ModListWidget extends GuiListExtended implements Closeable {
             }
         }
 
+        parent.updateModCountText();
+
         if (!reposition) {
             return;
         }
 
         if (parent.getSelectedEntry() != null && !entries.isEmpty()) {
+            String targetId = parent.getSelectedEntry().getMod().getId();
             for (ModListEntry entry : entries) {
-                if (entry.getMod().getId().equals(parent.getSelectedEntry().getMod().getId())) {
+                if (entry.getMod().getId().equals(targetId)) {
                     select(entry);
                     break;
                 }
@@ -201,26 +202,33 @@ public class ModListWidget extends GuiListExtended implements Closeable {
         }
     }
 
-    public void addChildMod(Mod child, List<Mod> validChildren, ParentEntry parent, List<ModListEntry> parents, String searchTerm, int parentCount) {
-        if (ModMenu.PARENT_MAP.containsKey(child) && hasVisibleChildMods(child)) {
-            List<Mod> childChildren = new ArrayList<Mod>(ModMenu.PARENT_MAP.get(child));
+    public void addChildMod(Mod child, boolean bottomChild, ParentEntry parent, List<ModListEntry> parents, String searchTerm, boolean hideLibraries) {
+        List<Mod> rawChildren = ModMenu.PARENT_MAP.containsKey(child) ? ModMenu.PARENT_MAP.get(child) : null;
+        int allChildren = rawChildren != null ? countVisibleChildren(rawChildren, hideLibraries) : 0;
+        if (allChildren > 0) {
+            boolean expanded = this.parent.showModChildren.contains(child.getId());
+            List<Mod> childChildren = new ArrayList<Mod>(rawChildren);
             childChildren.sort(ModMenu.getConfig().sorting.getComparator());
+            List<Mod> validChildChildren = expanded ? ModSearch.search(this.parent, searchTerm, childChildren) : null;
+            int shownChildren = expanded ? validChildChildren.size() : ModSearch.countMatches(this.parent, searchTerm, childChildren);
+
             ChildParentEntry childParentEntry = new ChildParentEntry(
                     child,
                     parent,
                     parents,
-                    childChildren,
                     this,
-                    validChildren.indexOf(child) == validChildren.size() - 1
+                    bottomChild,
+                    shownChildren,
+                    allChildren
             );
             this.addEntry(childParentEntry);
 
-            if (this.parent.showModChildren.contains(child.getId())) {
-                List<Mod> validChildChildren = ModSearch.search(this.parent, searchTerm, childChildren);
-                for (Mod childChild : validChildChildren) {
-                    List<ModListEntry> nextParents = new ArrayList<ModListEntry>(parents);
-                    nextParents.add(childParentEntry);
-                    addChildMod(childChild, validChildChildren, parent, nextParents, searchTerm, parentCount + 1);
+            if (expanded) {
+                List<ModListEntry> nextParents = new ArrayList<ModListEntry>(parents.size() + 1);
+                nextParents.addAll(parents);
+                nextParents.add(childParentEntry);
+                for (int i = 0; i < validChildChildren.size(); i++) {
+                    addChildMod(validChildChildren.get(i), i == validChildChildren.size() - 1, parent, nextParents, searchTerm, hideLibraries);
                 }
             }
         } else {
@@ -229,7 +237,7 @@ public class ModListWidget extends GuiListExtended implements Closeable {
                     parent,
                     parents,
                     this,
-                    validChildren.indexOf(child) == validChildren.size() - 1
+                    bottomChild
             ));
         }
     }
@@ -240,14 +248,6 @@ public class ModListWidget extends GuiListExtended implements Closeable {
 
     public ModIconHandler getIconHandler() {
         return iconHandler;
-    }
-
-    public int getRowLeft() {
-        return this.left;
-    }
-
-    public int getRowTop(int index) {
-        return this.top + 4 - (int) this.amountScrolled + index * this.slotHeight;
     }
 
     public boolean isMouseOver(int mouseX, int mouseY) {

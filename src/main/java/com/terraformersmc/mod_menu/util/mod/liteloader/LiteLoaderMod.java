@@ -31,7 +31,6 @@ public class LiteLoaderMod implements Mod {
     );
 
     protected String issueTrackerUrl;
-    protected boolean childHasUpdate = false;
 
     public LiteLoaderMod(String id, String name, String version, String description, String author, String url) {
         this.id = id != null ? id : "unknown_litemod";
@@ -42,8 +41,7 @@ public class LiteLoaderMod implements Mod {
         this.url = url != null ? url : "";
 
         badgeNames.add("liteloader");
-        this.modMenuData = new ModMenuData(null, null, this.id);
-        this.badges.add(ModBadge.LITELOADER);
+        this.modMenuData = new ModMenuData(null);
         if (this.url != null && !this.url.isEmpty()) {
             links.put("modmenu.website", this.url);
         }
@@ -141,11 +139,6 @@ public class LiteLoaderMod implements Mod {
     }
 
     @Override
-    public Map<String, Collection<String>> getContributors() {
-        return Collections.emptyMap();
-    }
-
-    @Override
     public SortedMap<String, Set<String>> getCredits() {
         SortedMap<String, Set<String>> credits = new TreeMap<String, Set<String>>();
         if (author != null && !author.isEmpty()) {
@@ -192,21 +185,6 @@ public class LiteLoaderMod implements Mod {
     @Override
     public Map<String, String> getLinks() {
         return links;
-    }
-
-    @Override
-    public boolean isReal() {
-        return true;
-    }
-
-    @Override
-    public void setChildHasUpdate() {
-        childHasUpdate = true;
-    }
-
-    @Override
-    public boolean getChildHasUpdate() {
-        return childHasUpdate;
     }
 
     @Override

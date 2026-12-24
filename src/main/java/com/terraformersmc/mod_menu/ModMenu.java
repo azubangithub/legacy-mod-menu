@@ -1,12 +1,9 @@
 package com.terraformersmc.mod_menu;
 
 import com.google.common.collect.LinkedListMultimap;
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.terraformersmc.mod_menu.config.ModMenuConfig;
 import com.terraformersmc.mod_menu.event.ModMenuEventHandler;
-import com.terraformersmc.mod_menu.gui.ModsScreen;
-import com.terraformersmc.mod_menu.util.ModMenuScreenTexts;
+import com.terraformersmc.mod_menu.util.ModernArtResourcePack;
 import com.terraformersmc.mod_menu.util.mod.Mod;
 import com.terraformersmc.mod_menu.util.mod.ModBadge;
 import com.terraformersmc.mod_menu.util.mod.forge.ForgeMod;
@@ -19,7 +16,6 @@ import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.resources.I18n;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.fml.client.IModGuiFactory;
-import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
@@ -44,7 +40,6 @@ public class ModMenu {
     public static final String NAME = "Legacy Mod Menu";
     public static final String VERSION = "1.0.0";
     public static final Logger LOGGER = LogManager.getLogger("Legacy Mod Menu");
-    public static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 
     @net.minecraftforge.fml.common.Mod.Instance(MOD_ID)
     public static ModMenu INSTANCE;
@@ -75,6 +70,7 @@ public class ModMenu {
     @net.minecraftforge.fml.common.Mod.EventHandler
     public void postInit(FMLPostInitializationEvent event) {
         initModsList();
+        ModernArtResourcePack.register();
     }
 
     public static void initModsList() {
@@ -112,6 +108,7 @@ public class ModMenu {
 
             Mod parent = null;
             modParentSet.clear();
+            modParentSet.add(mod.getId());
             while (true) {
                 parent = MODS.containsKey(parentId) ? MODS.get(parentId) : dummyParents.get(parentId);
                 if (parent == null) {
@@ -119,33 +116,34 @@ public class ModMenu {
                     dummyParents.put(parentId, parent);
                 }
 
-                parentId = parent != null ? parent.getParent() : null;
+                parentId = parent.getParent();
                 if (parentId == null) {
                     break;
                 }
 
-                if (modParentSet.contains(parentId)) {
+                if (!modParentSet.add(parentId)) {
                     LOGGER.warn("Mods contain each other as parents: {}", modParentSet);
                     parent = null;
                     break;
                 }
-                modParentSet.add(parentId);
             }
 
             if (parent == null) {
                 ROOT_MODS.put(mod.getId(), mod);
                 continue;
             }
-            PARENT_MAP.put(parent, mod);
+            if (!PARENT_MAP.containsEntry(parent, mod)) {
+                PARENT_MAP.put(parent, mod);
+            }
         }
 
         for (Mod mod : new ArrayList<Mod>(MODS.values())) {
             if (mod.getContainer() != null && mod.getContainer().getMetadata() != null) {
-                List<net.minecraftforge.fml.common.ModContainer> children = mod.getContainer().getMetadata().childMods;
+                List<ModContainer> children = mod.getContainer().getMetadata().childMods;
                 if (children != null && !children.isEmpty()) {
-                    for (net.minecraftforge.fml.common.ModContainer childCont : children) {
+                    for (ModContainer childCont : children) {
                         Mod childMod = MODS.get(childCont.getModId());
-                        if (childMod != null && childMod != mod) {
+                        if (childMod != null && childMod != mod && !PARENT_MAP.containsEntry(mod, childMod)) {
                             PARENT_MAP.put(mod, childMod);
                             ROOT_MODS.remove(childMod.getId());
                         }

@@ -8,7 +8,6 @@ import com.terraformersmc.mod_menu.util.mod.Mod;
 import com.terraformersmc.mod_menu.util.mod.ModBadge;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiScreen;
-import net.minecraft.client.renderer.GlStateManager;
 
 import java.io.IOException;
 import java.util.*;
@@ -17,11 +16,6 @@ public class BadgeScreen extends GuiScreen {
     private final Mod mod;
     private final int posX;
     private final GuiScreen parent;
-    private final Map<Integer, Map.Entry<String, ModBadge>> buttonToBadge = new HashMap<Integer, Map.Entry<String, ModBadge>>();
-
-    public BadgeScreen(Mod mod, int paneWidth, int searchBoxWidth, GuiScreen parent) {
-        this(mod, paneWidth / 2 + searchBoxWidth / 2 - 20 / 2 + 26, parent);
-    }
 
     public BadgeScreen(Mod mod, int posX, GuiScreen parent) {
         this.mod = mod;
@@ -32,13 +26,13 @@ public class BadgeScreen extends GuiScreen {
     @Override
     public void onGuiClosed() {
         ModMenu.getConfig().save();
+        ModMenu.clearModCountCache();
         super.onGuiClosed();
     }
 
     @Override
     public void initGui() {
         this.buttonList.clear();
-        this.buttonToBadge.clear();
 
         // Close button (id 0)
         this.buttonList.add(new GuiButton(0, posX, 22, 20, 20, "X"));
@@ -54,7 +48,6 @@ public class BadgeScreen extends GuiScreen {
                 boolean hasBadge = mod.getBadges().contains(badge);
 
                 final int currentId = buttonId++;
-                buttonToBadge.put(currentId, badgeEntry);
 
                 BadgeToogleButton toggleBtn = new BadgeToogleButton(currentId, buttonX, 43 + 12 * i, 11, 11, hasBadge, new Runnable() {
                     @Override

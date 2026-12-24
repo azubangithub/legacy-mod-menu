@@ -26,9 +26,4 @@ public final class VersionUtil {
         if (version == null) return "";
         return "v" + stripPrefix(version);
     }
-
-    public static String removeBuildMetadata(String version) {
-        if (version == null) return "";
-        return version.split("\\+")[0];
-    }
 }

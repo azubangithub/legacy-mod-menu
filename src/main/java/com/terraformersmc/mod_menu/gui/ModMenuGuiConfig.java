@@ -35,10 +35,10 @@ public class ModMenuGuiConfig extends GuiConfig {
         Configuration cfg = ModMenu.getConfig().getConfiguration();
         if (cfg.hasChanged()) {
             cfg.save();
-        }
-        ModMenu.getConfig().readConfig();
-        if (!ModMenu.MODS.isEmpty()) {
-            ModMenu.initModsList();
+            ModMenu.getConfig().readConfig();
+            if (!ModMenu.MODS.isEmpty()) {
+                ModMenu.initModsList();
+            }
         }
     }
 }

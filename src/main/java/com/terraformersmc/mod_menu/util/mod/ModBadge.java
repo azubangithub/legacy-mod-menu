@@ -46,10 +46,6 @@ public class ModBadge {
         this.textColor = textColor;
     }
 
-    public String getTranslationKey() {
-        return this.translationKey;
-    }
-
     public String getDisplayName() {
         return I18n.format(this.translationKey);
     }

@@ -1,6 +1,5 @@
 package com.terraformersmc.mod_menu.util;
 
-import com.terraformersmc.mod_menu.ModMenu;
 import net.minecraft.client.resources.I18n;
 
 import java.text.NumberFormat;
@@ -8,9 +7,9 @@ import java.util.Arrays;
 
 public class TranslationUtil {
     public static String translateNumeric(String key, int[]... args) {
+        NumberFormat nf = NumberFormat.getInstance();
         Object[] realArgs = new Object[args.length];
         for (int i = 0; i < args.length; i++) {
-            NumberFormat nf = NumberFormat.getInstance();
             if (args[i].length == 1) {
                 realArgs[i] = nf.format(args[i][0]);
             } else {
@@ -47,9 +46,5 @@ public class TranslationUtil {
             }
         }
         return I18n.format(lastKey, realArgs);
-    }
-
-    public static String translationKeyOf(String type, String id) {
-        return type + "." + ModMenu.MOD_ID + "." + id;
     }
 }

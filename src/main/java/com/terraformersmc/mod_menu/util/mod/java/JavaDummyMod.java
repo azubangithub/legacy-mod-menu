@@ -20,12 +20,10 @@ public class JavaDummyMod implements Mod {
     protected final Map<String, String> links = new HashMap<String, String>();
     protected final Set<String> badgeNames = new LinkedHashSet<String>();
     protected final Set<ModBadge> badges = new LinkedHashSet<ModBadge>();
-    protected boolean childHasUpdate = false;
 
     public JavaDummyMod() {
         badgeNames.add("library");
-        this.modMenuData = new ModMenuData(null, null, MOD_ID);
-        this.badges.add(ModBadge.LIBRARY);
+        this.modMenuData = new ModMenuData(null);
         reCalculateBadge();
     }
 
@@ -77,11 +75,6 @@ public class JavaDummyMod implements Mod {
     }
 
     @Override
-    public Map<String, Collection<String>> getContributors() {
-        return Collections.emptyMap();
-    }
-
-    @Override
     public SortedMap<String, Set<String>> getCredits() {
         return new TreeMap<String, Set<String>>();
     }
@@ -124,21 +117,6 @@ public class JavaDummyMod implements Mod {
     @Override
     public Map<String, String> getLinks() {
         return links;
-    }
-
-    @Override
-    public boolean isReal() {
-        return true;
-    }
-
-    @Override
-    public boolean getChildHasUpdate() {
-        return childHasUpdate;
-    }
-
-    @Override
-    public void setChildHasUpdate() {
-        this.childHasUpdate = true;
     }
 
     @Override

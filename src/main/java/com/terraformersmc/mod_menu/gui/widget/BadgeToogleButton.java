@@ -48,8 +48,4 @@ public class BadgeToogleButton extends GuiButton {
     public void toggle() {
         this.hasBadge = !this.hasBadge;
     }
-
-    public boolean hasBadge() {
-        return this.hasBadge;
-    }
 }

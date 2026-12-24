@@ -26,10 +26,6 @@ public class GuiImageButton extends GuiButton {
         this.active = active;
     }
 
-    public boolean isActive() {
-        return this.active;
-    }
-
     @Override
     public void drawButton(Minecraft mc, int mouseX, int mouseY, float partialTicks) {
         if (!this.visible) return;
@@ -42,14 +38,10 @@ public class GuiImageButton extends GuiButton {
                 GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
 
         int v = 0;
-        if (!this.enabled) {
+        if (!this.enabled || this.active) {
             v = this.height * 2;
         } else if (this.hovered) {
             v = this.height;
-        } else if (this.active) {
-            v = this.height * 2;
-        } else {
-            v = 0;
         }
 
         drawModalRectWithCustomSizedTexture(this.x, this.y, 0.0F, (float) v, this.width, this.height, (float) this.textureWidth, (float) this.textureHeight);

@@ -6,7 +6,6 @@ import net.minecraft.client.resources.I18n;
 import java.util.Locale;
 
 public final class ModMenuScreenTexts {
-    public static final String TITLE = "modmenu.title";
     public static final String LIBRARIES = "option.modmenu.show_libraries";
     public static final String SORTING = "option.modmenu.sorting";
 

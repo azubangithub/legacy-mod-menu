@@ -28,18 +28,22 @@ import java.util.zip.ZipFile;
 public class ModIconHandler implements Closeable {
     private static final Logger LOGGER = LogManager.getLogger("Mod Menu | ModIconHandler");
 
-    // In-memory icon cache (GL texture + size)
+    // In-memory icon cache (GL texture + size) — render thread only
     private final Map<String, Tuple<DynamicTexture, Dimension>> modIconCache = new HashMap<String, Tuple<DynamicTexture, Dimension>>();
-    public static final Map<String, Tuple<DynamicTexture, Dimension>> modResourceIconCache = new HashMap<String, Tuple<DynamicTexture, Dimension>>();
+    // Cache keys that resolved to no local icon yet (render thread only)
+    private final Set<String> missingIconKeys = new HashSet<String>();
 
     // Disk-cache directory: .minecraft/mod_menu_icon_cache/
     private static final File ICON_CACHE_DIR = new File(Minecraft.getMinecraft().gameDir, "mod_menu_icon_cache");
 
     // Icons pending upload to GL (fetched on background thread, applied on render thread)
     private final Map<String, BufferedImage> pendingOnlineIcons = new ConcurrentHashMap<String, BufferedImage>();
+    // Mod IDs currently being fetched on background threads
+    private final Set<String> inFlightOnlineFetches = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
     // Mods that have already been attempted for online fetch (to avoid repeated requests)
     private final Set<String> onlineFetchAttempted = new HashSet<String>();
+    private volatile boolean closed = false;
 
     // Background thread executor for HTTP fetches
     private static final ExecutorService FETCH_EXECUTOR = Executors.newFixedThreadPool(2, new ThreadFactory() {
@@ -95,25 +99,32 @@ public class ModIconHandler implements Closeable {
         return result;
     }
 
+    public boolean isFetchPending(String modId) {
+        return !closed && (inFlightOnlineFetches.contains(modId) || pendingOnlineIcons.containsKey(modId));
+    }
+
     /**
-     * Main entry point: returns a (DynamicTexture, Dimension) for a mod's icon.
+     * Main entry point: returns a (DynamicTexture, Dimension) for a mod's icon,
+     * or null if no icon is currently available (caller should display a placeholder).
      * Source priority is controlled by the [icons] section in mod_menu.cfg.
      */
     public Tuple<DynamicTexture, Dimension> createIcon(ModContainer iconSource, String iconPath) {
+        if (closed) {
+            return null;
+        }
         String modId = iconSource != null ? iconSource.getModId() : "null";
         String cacheKey = modId + ":" + (iconPath != null ? iconPath : "default");
 
-        // Check in-memory cache first
+        // Apply any pending online fetch on the render thread before consulting caches
+        applyPendingOnlineIcon(modId, cacheKey);
+
         Tuple<DynamicTexture, Dimension> cached = modIconCache.get(cacheKey);
         if (cached != null) {
             return cached;
         }
 
-        // Check if a pending online fetch has arrived
-        applyPendingOnlineIcon(modId, cacheKey);
-        cached = modIconCache.get(cacheKey);
-        if (cached != null) {
-            return cached;
+        if (missingIconKeys.contains(cacheKey)) {
+            return null;
         }
 
         BufferedImage image = null;
@@ -218,22 +229,21 @@ public class ModIconHandler implements Closeable {
             }
         }
 
-        // 6. Try disk cache (previously downloaded online icon)
-        if (image == null && iconSource != null && !getOrderedOnlineSources().isEmpty()) {
-            image = loadFromDiskCache(modId);
+        // 6. Try disk cache and schedule async online fetch if configured
+        if (image == null && iconSource != null) {
+            List<String> onlineSources = getOrderedOnlineSources();
+            if (!onlineSources.isEmpty()) {
+                image = loadFromDiskCache(modId);
+                if (image == null && onlineFetchAttempted.add(modId)) {
+                    scheduleOnlineFetch(modId, onlineSources);
+                }
+            }
         }
 
-        // 7. Schedule online fetch if not yet attempted (async, respects config source order)
-        if (image == null && iconSource != null && !onlineFetchAttempted.contains(modId)
-                && !getOrderedOnlineSources().isEmpty()) {
-            onlineFetchAttempted.add(modId);
-            scheduleOnlineFetch(modId, cacheKey);
-            // Use unknown icon as placeholder; will be replaced when fetch completes
-        }
-
-        // 8. Fallback to unknown icon
+        // 7. Return null when no icon is available; caller shows placeholder and retries if fetch is pending
         if (image == null) {
-            image = loadUnknownIcon();
+            missingIconKeys.add(cacheKey);
+            return null;
         }
 
         DynamicTexture tex = new DynamicTexture(image);
@@ -247,15 +257,15 @@ public class ModIconHandler implements Closeable {
      */
     private void applyPendingOnlineIcon(String modId, String cacheKey) {
         BufferedImage pending = pendingOnlineIcons.remove(modId);
-        if (pending != null) {
+        if (pending != null && !closed) {
             try {
                 DynamicTexture tex = new DynamicTexture(pending);
                 Tuple<DynamicTexture, Dimension> result = new Tuple<DynamicTexture, Dimension>(tex, new Dimension(pending.getWidth(), pending.getHeight()));
-                // Replace any existing placeholder with the real icon
                 Tuple<DynamicTexture, Dimension> old = modIconCache.put(cacheKey, result);
                 if (old != null && old.getFirst() != null) {
                     old.getFirst().deleteGlTexture();
                 }
+                missingIconKeys.remove(cacheKey);
             } catch (Throwable t) {
                 LOGGER.warn("Failed to upload online icon for {}: {}", modId, t.getMessage());
             }
@@ -264,11 +274,10 @@ public class ModIconHandler implements Closeable {
 
     /**
      * Schedules an asynchronous HTTP fetch using the user-configured source priority.
-     * When done, the image is placed in pendingOnlineIcons; it is applied next render tick.
+     * When done, the image is placed in pendingOnlineIcons; it is applied on the render thread.
      */
-    private void scheduleOnlineFetch(final String modId, final String cacheKey) {
-        final List<String> sources = getOrderedOnlineSources();
-        if (sources.isEmpty()) return;
+    private void scheduleOnlineFetch(final String modId, final List<String> sources) {
+        inFlightOnlineFetches.add(modId);
         FETCH_EXECUTOR.submit(new Runnable() {
             @Override
             public void run() {
@@ -276,6 +285,9 @@ public class ModIconHandler implements Closeable {
                     String slug = modIdToSlug(modId);
                     BufferedImage img = null;
                     for (String source : sources) {
+                        if (closed) {
+                            return;
+                        }
                         if ("MODRINTH".equals(source)) {
                             img = fetchFromModrinth(slug);
                             if (img == null && !slug.equals(modId)) img = fetchFromModrinth(modId);
@@ -287,11 +299,14 @@ public class ModIconHandler implements Closeable {
                     }
                     if (img != null) {
                         saveToDiskCache(modId, img);
-                        pendingOnlineIcons.put(modId, img);
-                        modIconCache.remove(cacheKey);
+                        if (!closed) {
+                            pendingOnlineIcons.put(modId, img);
+                        }
                     }
                 } catch (Throwable t) {
                     // Silently ignore
+                } finally {
+                    inFlightOnlineFetches.remove(modId);
                 }
             }
         });
@@ -310,24 +325,22 @@ public class ModIconHandler implements Closeable {
      * Returns null if not found or on error.
      */
     private static BufferedImage fetchFromModrinth(String slug) {
+        HttpURLConnection conn = null;
         InputStream in = null;
         try {
             URL url = new URL(MODRINTH_API + slug);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(8000);
             conn.setRequestProperty("User-Agent", "LegacyModMenu/1.0 (github.com/azuban)");
             conn.setRequestProperty("Accept", "application/json");
 
             if (conn.getResponseCode() != 200) {
-                conn.disconnect();
                 return null;
             }
 
             in = conn.getInputStream();
             String json = new String(IOUtils.toByteArray(in), "UTF-8");
-            IOUtils.closeQuietly(in);
-            conn.disconnect();
 
             String iconUrl = extractJsonString(json, "icon_url");
             if (iconUrl == null || iconUrl.isEmpty()) {
@@ -338,6 +351,7 @@ public class ModIconHandler implements Closeable {
             return null;
         } finally {
             IOUtils.closeQuietly(in);
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -347,11 +361,12 @@ public class ModIconHandler implements Closeable {
      * Returns null if not found or on error.
      */
     private static BufferedImage fetchFromCurseForge(String slug) {
+        HttpURLConnection conn = null;
         InputStream in = null;
         try {
             // CurseForge public search by slug (no API key needed for game=432/Minecraft)
             URL url = new URL(CURSEFORGE_WIDGET + slug);
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn = (HttpURLConnection) url.openConnection();
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(8000);
             conn.setRequestProperty("User-Agent", "LegacyModMenu/1.0 (github.com/azuban)");
@@ -361,14 +376,11 @@ public class ModIconHandler implements Closeable {
 
             int code = conn.getResponseCode();
             if (code != 200) {
-                conn.disconnect();
                 return null;
             }
 
             in = conn.getInputStream();
             String json = new String(IOUtils.toByteArray(in), "UTF-8");
-            IOUtils.closeQuietly(in);
-            conn.disconnect();
 
             // CurseForge response: {"data":[{..."logo":{"thumbnailUrl":"..."}...}]}
             String thumbnailUrl = extractJsonString(json, "thumbnailUrl");
@@ -384,6 +396,7 @@ public class ModIconHandler implements Closeable {
             return null;
         } finally {
             IOUtils.closeQuietly(in);
+            if (conn != null) conn.disconnect();
         }
     }
 
@@ -391,29 +404,28 @@ public class ModIconHandler implements Closeable {
      * Downloads an image from a URL. Returns null on failure.
      */
     private static BufferedImage fetchImage(String imageUrl) {
+        HttpURLConnection imgConn = null;
         InputStream in = null;
         try {
             URL imgUrl = new URL(imageUrl);
-            HttpURLConnection imgConn = (HttpURLConnection) imgUrl.openConnection();
+            imgConn = (HttpURLConnection) imgUrl.openConnection();
             imgConn.setConnectTimeout(5000);
             imgConn.setReadTimeout(10000);
             imgConn.setRequestProperty("User-Agent", "LegacyModMenu/1.0 (github.com/azuban)");
 
             if (imgConn.getResponseCode() != 200) {
-                imgConn.disconnect();
                 return null;
             }
 
             in = imgConn.getInputStream();
             byte[] imgData = IOUtils.toByteArray(in);
-            IOUtils.closeQuietly(in);
-            imgConn.disconnect();
 
             return ImageIO.read(new ByteArrayInputStream(imgData));
         } catch (Throwable t) {
             return null;
         } finally {
             IOUtils.closeQuietly(in);
+            if (imgConn != null) imgConn.disconnect();
         }
     }
 
@@ -583,34 +595,16 @@ public class ModIconHandler implements Closeable {
         return null;
     }
 
-    private BufferedImage loadUnknownIcon() {
-        InputStream in = getClass().getResourceAsStream("/assets/mod_menu/unknown_icon.png");
-        if (in == null) {
-            try {
-                ResourceLocation res = new ResourceLocation("mod_menu", "unknown_icon.png");
-                IResource resource = Minecraft.getMinecraft().getResourceManager().getResource(res);
-                if (resource != null) in = resource.getInputStream();
-            } catch (Throwable ignored) {}
-        }
-        if (in != null) {
-            try {
-                BufferedImage img = ImageIO.read(in);
-                if (img != null) return img;
-            } catch (Throwable ignored) {
-            } finally {
-                IOUtils.closeQuietly(in);
-            }
-        }
-        return new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB);
-    }
-
     @Override
     public void close() {
+        closed = true;
         for (Tuple<DynamicTexture, Dimension> tex : modIconCache.values()) {
             if (tex.getFirst() != null) {
                 tex.getFirst().deleteGlTexture();
             }
         }
         modIconCache.clear();
+        missingIconKeys.clear();
+        pendingOnlineIcons.clear();
     }
 }

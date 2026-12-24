@@ -1,9 +1,7 @@
 package com.terraformersmc.mod_menu.gui.widget;
 
-import com.terraformersmc.mod_menu.gui.ModsScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
-import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.util.ResourceLocation;
 
@@ -14,12 +12,10 @@ public class UpdateCheckerTexturedButtonWidget extends GuiButton {
     private final int hoveredVOffset;
     private final int texWidth;
     private final int texHeight;
-    private final GuiScreen parentScreen;
 
     public UpdateCheckerTexturedButtonWidget(int buttonId, int x, int y, int width, int height,
                                             int u, int v, int hoveredVOffset,
-                                            ResourceLocation texture, int texWidth, int texHeight,
-                                            GuiScreen parentScreen) {
+                                            ResourceLocation texture, int texWidth, int texHeight) {
         super(buttonId, x, y, width, height, "");
         this.texture = texture;
         this.u = u;
@@ -27,7 +23,6 @@ public class UpdateCheckerTexturedButtonWidget extends GuiButton {
         this.hoveredVOffset = hoveredVOffset;
         this.texWidth = texWidth;
         this.texHeight = texHeight;
-        this.parentScreen = parentScreen;
     }
 
     @Override
@@ -46,9 +41,5 @@ public class UpdateCheckerTexturedButtonWidget extends GuiButton {
 
         drawModalRectWithCustomSizedTexture(this.x, this.y, this.u, currentV, this.width, this.height, this.texWidth, this.texHeight);
         GlStateManager.disableBlend();
-    }
-
-    public void onClick() {
-        Minecraft.getMinecraft().displayGuiScreen(new ModsScreen(parentScreen));
     }
 }

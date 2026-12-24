@@ -6,19 +6,35 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.util.Tuple;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class ModSearch {
+
+    private static final class SearchTerms {
+        final String library = term("modmenu.searchTerms.library", "library");
+        final String modpack = term("modmenu.searchTerms.modpack", "modpack");
+        final String deprecated = term("modmenu.searchTerms.deprecated", "deprecated");
+        final String clientside = term("modmenu.searchTerms.clientside", "client");
+        final String forge = term("modmenu.searchTerms.forge", "forge");
+        final String liteloader = term("modmenu.searchTerms.liteloader", "liteloader");
+        final String cleanroom = term("modmenu.searchTerms.cleanroom", "cleanroom");
+        final String configurable = term("modmenu.searchTerms.configurable", "config");
+        final boolean showLibraries = ModMenu.getConfig().showLibraries;
+
+        private static String term(String key, String fallback) {
+            return (I18n.hasKey(key) ? I18n.format(key) : fallback).toLowerCase(Locale.ROOT);
+        }
+    }
 
     public static boolean validSearchQuery(String query) {
         return query != null && !query.trim().isEmpty();
     }
 
     public static List<Mod> search(ModsScreen screen, String query, List<Mod> candidates) {
+        boolean showLibraries = ModMenu.getConfig().showLibraries;
         if (!validSearchQuery(query)) {
-            List<Mod> result = new ArrayList<Mod>();
+            List<Mod> result = new ArrayList<Mod>(candidates.size());
             for (Mod child : candidates) {
-                if (!child.isHidden() && (ModMenu.getConfig().showLibraries || !child.getBadges().contains(ModBadge.LIBRARY))) {
+                if (!child.isHidden() && (showLibraries || !child.getBadges().contains(ModBadge.LIBRARY))) {
                     result.add(child);
                 }
             }
@@ -26,49 +42,61 @@ public class ModSearch {
         }
 
         final String cleanQuery = query.toLowerCase(Locale.ROOT).trim();
+        final SearchTerms terms = new SearchTerms();
         List<Tuple<Mod, Integer>> matches = new ArrayList<Tuple<Mod, Integer>>();
 
         for (Mod candidate : candidates) {
-            int score = passesFilters(screen, candidate, cleanQuery);
+            int score = passesFilters(screen, candidate, cleanQuery, terms);
             if (score > 0) {
                 matches.add(new Tuple<Mod, Integer>(candidate, score));
             }
         }
 
-        Collections.sort(matches, new Comparator<Tuple<Mod, Integer>>() {
+        matches.sort(new Comparator<Tuple<Mod, Integer>>() {
             @Override
             public int compare(Tuple<Mod, Integer> a, Tuple<Mod, Integer> b) {
                 return b.getSecond() - a.getSecond();
             }
         });
 
-        List<Mod> sortedMods = new ArrayList<Mod>();
+        List<Mod> sortedMods = new ArrayList<Mod>(matches.size());
         for (Tuple<Mod, Integer> tuple : matches) {
             sortedMods.add(tuple.getFirst());
         }
         return sortedMods;
     }
 
-    private static int passesFilters(ModsScreen screen, Mod mod, String query) {
+    public static int countMatches(ModsScreen screen, String query, List<Mod> candidates) {
+        boolean showLibraries = ModMenu.getConfig().showLibraries;
+        int count = 0;
+        if (!validSearchQuery(query)) {
+            for (Mod child : candidates) {
+                if (!child.isHidden() && (showLibraries || !child.getBadges().contains(ModBadge.LIBRARY))) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        final String cleanQuery = query.toLowerCase(Locale.ROOT).trim();
+        final SearchTerms terms = new SearchTerms();
+        for (Mod candidate : candidates) {
+            if (passesFilters(screen, candidate, cleanQuery, terms) > 0) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static int passesFilters(ModsScreen screen, Mod mod, String query, SearchTerms terms) {
+        // Check hidden status and library visibility before touching strings
+        if (mod.isHidden() || (!terms.showLibraries && mod.getBadges().contains(ModBadge.LIBRARY))) {
+            return 0;
+        }
+
         String modId = mod.getId();
         String modName = mod.getName();
         String modTranslatedName = mod.getTranslatedName();
-        String modDescription = mod.getDescription();
-        String modSummary = mod.getSummary();
-
-        String library = I18n.hasKey("modmenu.searchTerms.library") ? I18n.format("modmenu.searchTerms.library") : "library";
-        String modpack = I18n.hasKey("modmenu.searchTerms.modpack") ? I18n.format("modmenu.searchTerms.modpack") : "modpack";
-        String deprecated = I18n.hasKey("modmenu.searchTerms.deprecated") ? I18n.format("modmenu.searchTerms.deprecated") : "deprecated";
-        String clientside = I18n.hasKey("modmenu.searchTerms.clientside") ? I18n.format("modmenu.searchTerms.clientside") : "client";
-        String forge = I18n.hasKey("modmenu.searchTerms.forge") ? I18n.format("modmenu.searchTerms.forge") : "forge";
-        String liteloader = I18n.hasKey("modmenu.searchTerms.liteloader") ? I18n.format("modmenu.searchTerms.liteloader") : "liteloader";
-        String cleanroom = I18n.hasKey("modmenu.searchTerms.cleanroom") ? I18n.format("modmenu.searchTerms.cleanroom") : "cleanroom";
-        String configurable = I18n.hasKey("modmenu.searchTerms.configurable") ? I18n.format("modmenu.searchTerms.configurable") : "config";
-
-        // Libraries are currently hidden, ignore them entirely
-        if (mod.isHidden() || (!ModMenu.getConfig().showLibraries && mod.getBadges().contains(ModBadge.LIBRARY))) {
-            return 0;
-        }
 
         if (modName.toLowerCase(Locale.ROOT).contains(query)
                 || modTranslatedName.toLowerCase(Locale.ROOT).contains(query)
@@ -76,31 +104,35 @@ public class ModSearch {
             return query.length() >= 3 ? 2 : 1;
         }
 
+        Set<ModBadge> badges = mod.getBadges();
         boolean hasCustomBadge = false;
         for (Map.Entry<String, ModBadge> badgeEntry : ModBadge.CUSTOM_BADGES.entrySet()) {
-            String searchTerms = badgeEntry.getValue().getDisplayName();
-            String termKey = "modmenu.searchTerms." + badgeEntry.getKey();
-            if (I18n.hasKey(termKey)) {
-                searchTerms = I18n.format(termKey);
+            if (!badges.contains(badgeEntry.getValue())) {
+                continue;
             }
-            if (searchTerms.toLowerCase(Locale.ROOT).contains(query) && mod.getBadges().contains(badgeEntry.getValue())) {
+            String termKey = "modmenu.searchTerms." + badgeEntry.getKey();
+            String searchTerms = I18n.hasKey(termKey) ? I18n.format(termKey) : badgeEntry.getValue().getDisplayName();
+            if (searchTerms.toLowerCase(Locale.ROOT).contains(query)) {
                 hasCustomBadge = true;
                 break;
             }
         }
 
+        String modDescription = mod.getDescription();
+        String modSummary = mod.getSummary();
+
         if (modDescription.toLowerCase(Locale.ROOT).contains(query)
                 || modSummary.toLowerCase(Locale.ROOT).contains(query)
                 || authorMatches(mod, query)
-                || (library.contains(query) && mod.getBadges().contains(ModBadge.LIBRARY))
-                || (forge.contains(query) && mod.getBadges().contains(ModBadge.FORGE))
-                || (liteloader.contains(query) && mod.getBadges().contains(ModBadge.LITELOADER))
-                || (cleanroom.contains(query) && mod.getBadges().contains(ModBadge.CLEANROOM))
-                || (modpack.contains(query) && mod.getBadges().contains(ModBadge.MODPACK))
-                || (deprecated.contains(query) && mod.getBadges().contains(ModBadge.DEPRECATED))
-                || (clientside.contains(query) && mod.getBadges().contains(ModBadge.CLIENT))
+                || (terms.library.contains(query) && badges.contains(ModBadge.LIBRARY))
+                || (terms.forge.contains(query) && badges.contains(ModBadge.FORGE))
+                || (terms.liteloader.contains(query) && badges.contains(ModBadge.LITELOADER))
+                || (terms.cleanroom.contains(query) && badges.contains(ModBadge.CLEANROOM))
+                || (terms.modpack.contains(query) && badges.contains(ModBadge.MODPACK))
+                || (terms.deprecated.contains(query) && badges.contains(ModBadge.DEPRECATED))
+                || (terms.clientside.contains(query) && badges.contains(ModBadge.CLIENT))
                 || hasCustomBadge
-                || (configurable.contains(query) && screen.getModHasConfigScreen(mod.getContainer()))
+                || (terms.configurable.contains(query) && screen.getModHasConfigScreen(mod.getContainer()))
         ) {
             return 1;
         }
@@ -108,7 +140,7 @@ public class ModSearch {
         // Allow parent to pass filter if a child passes
         if (ModMenu.PARENT_MAP.containsKey(mod)) {
             for (Mod child : ModMenu.PARENT_MAP.get(mod)) {
-                int result = passesFilters(screen, child, query);
+                int result = passesFilters(screen, child, query, terms);
                 if (result > 0) {
                     return result;
                 }

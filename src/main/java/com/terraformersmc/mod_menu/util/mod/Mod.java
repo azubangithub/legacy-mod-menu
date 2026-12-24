@@ -9,6 +9,7 @@ import net.minecraftforge.fml.common.ModContainer;
 
 import java.awt.Dimension;
 import java.util.*;
+import java.util.regex.Pattern;
 
 public interface Mod {
 
@@ -72,7 +73,6 @@ public interface Mod {
 
     default void reCalculateBadge() {
         ModMenuConfig config = ModMenu.getConfig();
-        config.modBadges.putIfAbsent(getId(), new LinkedHashSet<String>());
 
         Set<String> defaultBadges = new LinkedHashSet<String>(getBadgeNames());
 
@@ -96,8 +96,6 @@ public interface Mod {
 
     List<String> getAuthors();
 
-    Map<String, Collection<String>> getContributors();
-
     SortedMap<String, Set<String>> getCredits();
 
     Set<ModBadge> getBadges();
@@ -116,15 +114,10 @@ public interface Mod {
 
     Map<String, String> getLinks();
 
-    boolean isReal();
-
-    void setChildHasUpdate();
-
-    boolean getChildHasUpdate();
-
     default boolean isHidden() {
-        for (String string : ModMenu.getConfig().hiddenMods) {
-            if (getId().matches(string)) {
+        String id = getId();
+        for (Pattern pattern : ModMenu.getConfig().getHiddenModPatterns()) {
+            if (pattern.matcher(id).matches()) {
                 return true;
             }
         }
@@ -137,12 +130,10 @@ public interface Mod {
 
     class ModMenuData {
         private final Set<ModBadge> badges = new LinkedHashSet<ModBadge>();
-        private String parent;
-        private DummyParentData dummyParentData;
+        private final String parent;
 
-        public ModMenuData(String parent, DummyParentData dummyParentData, String id) {
+        public ModMenuData(String parent) {
             this.parent = parent;
-            this.dummyParentData = dummyParentData;
             badges.add(ModBadge.FORGE);
         }
 
@@ -152,56 +143,6 @@ public interface Mod {
 
         public String getParent() {
             return parent;
-        }
-
-        public void setParent(String parent) {
-            this.parent = parent;
-        }
-
-        public DummyParentData getDummyParentData() {
-            return dummyParentData;
-        }
-
-        public void fillParentIfEmpty(String parent) {
-            if (this.parent == null) {
-                this.parent = parent;
-            }
-        }
-
-        public static class DummyParentData {
-            private final String id;
-            private final String name;
-            private final String description;
-            private final String icon;
-            private final Set<String> badges;
-
-            public DummyParentData(String id, String name, String description, String icon, Set<String> badges) {
-                this.id = id;
-                this.name = name;
-                this.description = description;
-                this.icon = icon;
-                this.badges = badges;
-            }
-
-            public String getId() {
-                return id;
-            }
-
-            public String getName() {
-                return name;
-            }
-
-            public String getDescription() {
-                return description;
-            }
-
-            public String getIcon() {
-                return icon;
-            }
-
-            public Set<String> getBadges() {
-                return badges;
-            }
         }
     }
 }

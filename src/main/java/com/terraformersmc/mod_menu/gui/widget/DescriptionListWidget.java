@@ -7,9 +7,7 @@ import com.terraformersmc.mod_menu.util.mod.Mod;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.FontRenderer;
 import net.minecraft.client.gui.Gui;
-import net.minecraft.client.gui.GuiConfirmOpenLink;
 import net.minecraft.client.gui.GuiListExtended;
-import net.minecraft.client.gui.GuiYesNoCallback;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.gui.ScaledResolution;
@@ -17,7 +15,6 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.util.text.TextFormatting;
 import org.lwjgl.opengl.GL11;
 
-import java.net.URI;
 import java.util.*;
 
 public class DescriptionListWidget extends GuiListExtended {
@@ -126,7 +123,6 @@ public class DescriptionListWidget extends GuiListExtended {
         // 1. Description
         String desc = mod.getTranslatedDescription();
         if (desc != null && !desc.trim().isEmpty()) {
-            desc = desc.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\r", "\n");
             String[] paragraphs = desc.split("\n", -1);
             for (String paragraph : paragraphs) {
                 if (paragraph.isEmpty()) {

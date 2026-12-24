@@ -1,7 +1,6 @@
 package com.terraformersmc.mod_menu.gui;
 
 import com.terraformersmc.mod_menu.ModMenu;
-import com.terraformersmc.mod_menu.config.ModMenuConfig;
 import com.terraformersmc.mod_menu.gui.widget.DescriptionListWidget;
 import com.terraformersmc.mod_menu.gui.widget.GuiImageButton;
 import com.terraformersmc.mod_menu.gui.widget.ModListWidget;
@@ -12,17 +11,14 @@ import com.terraformersmc.mod_menu.util.TranslationUtil;
 import com.terraformersmc.mod_menu.util.mod.Mod;
 import com.terraformersmc.mod_menu.util.mod.ModBadge;
 import com.terraformersmc.mod_menu.util.mod.ModBadgeRenderer;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.*;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.Tuple;
-import net.minecraftforge.fml.client.GuiModList;
 import net.minecraftforge.fml.common.ModContainer;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 
 import java.awt.Desktop;
@@ -31,7 +27,6 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.util.*;
-import java.util.stream.Collectors;
 
 public class ModsScreen extends GuiScreen {
     private static final Logger LOGGER = LogManager.getLogger("Mod Menu | ModsScreen");
@@ -50,6 +45,10 @@ public class ModsScreen extends GuiScreen {
     private int searchBoxX;
     private int searchBoxWidth;
     private boolean filterOptionsShown = false;
+
+    private String cachedModCountFull = "";
+    private String cachedModCountShort = "";
+    private String cachedLibraryCount = "";
 
     private GuiImageButton configureButton;
     private GuiButton websiteButton;
@@ -131,15 +130,17 @@ public class ModsScreen extends GuiScreen {
         this.buttonList.add(badgeButton);
 
         // Filter popup buttons (ID 6 Sorting, ID 7 Libraries)
-        int sortingWidth = fontRenderer.getStringWidth(ModMenuScreenTexts.getSortingText()) + 20;
-        int librariesWidth = fontRenderer.getStringWidth(ModMenuScreenTexts.getLibrariesText()) + 20;
+        String sortingText = ModMenuScreenTexts.getSortingText();
+        String librariesText = ModMenuScreenTexts.getLibrariesText();
+        int sortingWidth = fontRenderer.getStringWidth(sortingText) + 20;
+        int librariesWidth = fontRenderer.getStringWidth(librariesText) + 20;
         int filtersX = Math.max(0, searchBoxX);
 
-        sortingButton = new GuiButton(6, filtersX, 45, sortingWidth, 20, ModMenuScreenTexts.getSortingText());
+        sortingButton = new GuiButton(6, filtersX, 45, sortingWidth, 20, sortingText);
         sortingButton.visible = filterOptionsShown;
         this.buttonList.add(sortingButton);
 
-        librariesButton = new GuiButton(7, filtersX + sortingWidth + 2, 45, librariesWidth, 20, ModMenuScreenTexts.getLibrariesText());
+        librariesButton = new GuiButton(7, filtersX + sortingWidth + 2, 45, librariesWidth, 20, librariesText);
         librariesButton.visible = filterOptionsShown;
         this.buttonList.add(librariesButton);
 
@@ -347,13 +348,12 @@ public class ModsScreen extends GuiScreen {
 
             if (!ModMenu.getConfig().configMode && !filterOptionsShown) {
                 int showingModTextY = 46;
-                String fullModCount = computeModCountText(true);
                 if (!ModMenu.getConfig().showLibraries ||
-                        fontRenderer.getStringWidth(fullModCount) <= paneWidth - 5) {
-                    fontRenderer.drawStringWithShadow(fullModCount, this.searchBoxX, showingModTextY + 6, 0xFFFFFF);
+                        fontRenderer.getStringWidth(cachedModCountFull) <= paneWidth - 5) {
+                    fontRenderer.drawStringWithShadow(cachedModCountFull, this.searchBoxX, showingModTextY + 6, 0xFFFFFF);
                 } else {
-                    fontRenderer.drawStringWithShadow(computeModCountText(false), this.searchBoxX, showingModTextY, 0xFFFFFF);
-                    fontRenderer.drawStringWithShadow(computeLibraryCountText(), this.searchBoxX, showingModTextY + 11, 0xFFFFFF);
+                    fontRenderer.drawStringWithShadow(cachedModCountShort, this.searchBoxX, showingModTextY, 0xFFFFFF);
+                    fontRenderer.drawStringWithShadow(cachedLibraryCount, this.searchBoxX, showingModTextY + 11, 0xFFFFFF);
                 }
             }
         }
@@ -413,38 +413,39 @@ public class ModsScreen extends GuiScreen {
             }
 
             // Badges
-            new ModBadgeRenderer(rightPaneX + imageOffset + nameWidth + 6, rightPaneY + 1, width - 28, mod, this).draw();
+            ModBadgeRenderer.draw(rightPaneX + imageOffset + nameWidth + 6, rightPaneY + 1, width - 28, mod);
         }
 
         super.drawScreen(mouseX, mouseY, partialTicks);
     }
 
-    private String computeModCountText(boolean includeLibs) {
-        int[] rootMods = formatModCount(ModMenu.ROOT_MODS.values().stream()
-                .filter(mod -> !mod.isHidden() && !mod.getBadges().contains(ModBadge.LIBRARY))
-                .map(Mod::getId)
-                .collect(Collectors.toSet()));
+    public void updateModCountText() {
+        Set<String> rootModIds = new HashSet<String>();
+        Set<String> rootLibIds = new HashSet<String>();
+        boolean showLibraries = ModMenu.getConfig().showLibraries;
 
-        if (includeLibs && ModMenu.getConfig().showLibraries) {
-            int[] rootLibs = formatModCount(ModMenu.ROOT_MODS.values().stream()
-                    .filter(mod -> !mod.isHidden() && mod.getBadges().contains(ModBadge.LIBRARY))
-                    .map(Mod::getId)
-                    .collect(Collectors.toSet()));
-            return TranslationUtil.translateNumeric("modmenu.showingModsLibraries", rootMods, rootLibs);
-        } else {
-            return TranslationUtil.translateNumeric("modmenu.showingMods", rootMods);
+        for (Mod mod : ModMenu.ROOT_MODS.values()) {
+            if (mod.isHidden()) {
+                continue;
+            }
+            if (mod.getBadges().contains(ModBadge.LIBRARY)) {
+                if (showLibraries) {
+                    rootLibIds.add(mod.getId());
+                }
+            } else {
+                rootModIds.add(mod.getId());
+            }
         }
-    }
 
-    private String computeLibraryCountText() {
-        if (ModMenu.getConfig().showLibraries) {
-            int[] rootLibs = formatModCount(ModMenu.ROOT_MODS.values().stream()
-                    .filter(mod -> !mod.isHidden() && mod.getBadges().contains(ModBadge.LIBRARY))
-                    .map(Mod::getId)
-                    .collect(Collectors.toSet()));
-            return TranslationUtil.translateNumeric("modmenu.showingLibraries", rootLibs);
+        int[] rootMods = formatModCount(rootModIds);
+        cachedModCountShort = TranslationUtil.translateNumeric("modmenu.showingMods", rootMods);
+        if (showLibraries) {
+            int[] rootLibs = formatModCount(rootLibIds);
+            cachedModCountFull = TranslationUtil.translateNumeric("modmenu.showingModsLibraries", rootMods, rootLibs);
+            cachedLibraryCount = TranslationUtil.translateNumeric("modmenu.showingLibraries", rootLibs);
         } else {
-            return "";
+            cachedModCountFull = cachedModCountShort;
+            cachedLibraryCount = "";
         }
     }
 

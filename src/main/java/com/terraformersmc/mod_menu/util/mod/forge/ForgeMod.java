@@ -1,16 +1,17 @@
 package com.terraformersmc.mod_menu.util.mod.forge;
 
-import com.terraformersmc.mod_menu.ModMenu;
 import com.terraformersmc.mod_menu.util.VersionUtil;
 import com.terraformersmc.mod_menu.util.mod.Mod;
 import com.terraformersmc.mod_menu.util.mod.ModBadge;
 import com.terraformersmc.mod_menu.util.mod.ModIconHandler;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.util.Tuple;
+import net.minecraftforge.fml.common.FMLModContainer;
 import net.minecraftforge.fml.common.ModContainer;
 import net.minecraftforge.fml.common.ModMetadata;
 
 import java.awt.Dimension;
+import java.lang.reflect.Field;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,6 +22,17 @@ public class ForgeMod implements Mod {
         "(?:https?://)?(?:www\\.)?github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues(?:/[^\\s,.)\\]>\"']*)?",
         Pattern.CASE_INSENSITIVE
     );
+
+    private static final Field DESCRIPTOR_FIELD;
+    static {
+        Field f = null;
+        try {
+            f = FMLModContainer.class.getDeclaredField("descriptor");
+            f.setAccessible(true);
+        } catch (Throwable ignored) {
+        }
+        DESCRIPTOR_FIELD = f;
+    }
 
     protected final ModContainer container;
     protected final ModMetadata metadata;
@@ -33,8 +45,6 @@ public class ForgeMod implements Mod {
     protected final List<String> contributors = new ArrayList<String>();
     protected final List<String> authors = new ArrayList<String>();
 
-    protected boolean childHasUpdate = false;
-    protected String sources;
     protected String issueTrackerUrl;
     protected String website;
     protected String license;
@@ -58,8 +68,7 @@ public class ForgeMod implements Mod {
 
         // Client-side only detection
         if (detectClientSideOnly(container)) {
-            badgeNames.add("clientside");
-            badges.add(ModBadge.CLIENT);
+            badgeNames.add("client");
         }
 
         String parentId = null;
@@ -102,28 +111,10 @@ public class ForgeMod implements Mod {
         }
 
         // Only detect genuine existing issues link in description or metadata URL (do not generate automatically)
-        if (issueTrackerUrl == null || issueTrackerUrl.trim().isEmpty()) {
-            if (metadata != null) {
-                if (metadata.description != null) {
-                    Matcher m = GITHUB_ISSUES_PATTERN.matcher(metadata.description);
-                    if (m.find()) {
-                        String matched = m.group().replaceAll("[/.,)\\]>\"']+$", "");
-                        if (!matched.startsWith("http://") && !matched.startsWith("https://")) {
-                            matched = "https://" + matched;
-                        }
-                        this.issueTrackerUrl = matched;
-                    }
-                }
-                if (issueTrackerUrl == null && metadata.url != null) {
-                    Matcher m = GITHUB_ISSUES_PATTERN.matcher(metadata.url);
-                    if (m.find()) {
-                        String matched = m.group().replaceAll("[/.,)\\]>\"']+$", "");
-                        if (!matched.startsWith("http://") && !matched.startsWith("https://")) {
-                            matched = "https://" + matched;
-                        }
-                        this.issueTrackerUrl = matched;
-                    }
-                }
+        if ((issueTrackerUrl == null || issueTrackerUrl.trim().isEmpty()) && metadata != null) {
+            issueTrackerUrl = extractGithubIssuesUrl(metadata.description);
+            if (issueTrackerUrl == null) {
+                issueTrackerUrl = extractGithubIssuesUrl(metadata.url);
             }
         }
 
@@ -135,19 +126,31 @@ public class ForgeMod implements Mod {
             }
         }
 
-        this.modMenuData = new ModMenuData(parentId, null, id);
-        this.badges.addAll(modMenuData.getBadges());
+        this.modMenuData = new ModMenuData(parentId);
         reCalculateBadge();
+    }
+
+    private static String extractGithubIssuesUrl(String text) {
+        if (text == null) {
+            return null;
+        }
+        Matcher m = GITHUB_ISSUES_PATTERN.matcher(text);
+        if (m.find()) {
+            String matched = m.group().replaceAll("[/.,)\\]>\"']+$", "");
+            if (!matched.startsWith("http://") && !matched.startsWith("https://")) {
+                matched = "https://" + matched;
+            }
+            return matched;
+        }
+        return null;
     }
 
     private boolean detectClientSideOnly(ModContainer container) {
         if (container == null) return false;
         try {
-            if (container instanceof net.minecraftforge.fml.common.FMLModContainer) {
-                java.lang.reflect.Field descField = net.minecraftforge.fml.common.FMLModContainer.class.getDeclaredField("descriptor");
-                descField.setAccessible(true);
+            if (DESCRIPTOR_FIELD != null && container instanceof FMLModContainer) {
                 @SuppressWarnings("unchecked")
-                Map<String, Object> desc = (Map<String, Object>) descField.get(container);
+                Map<String, Object> desc = (Map<String, Object>) DESCRIPTOR_FIELD.get(container);
                 if (desc != null) {
                     Object val = desc.get("clientSideOnly");
                     if (val instanceof Boolean && (Boolean) val) {
@@ -209,11 +212,6 @@ public class ForgeMod implements Mod {
     @Override
     public Tuple<DynamicTexture, Dimension> getIcon(ModIconHandler iconHandler, int i, boolean isSmall) {
         String iconSourceId = getId();
-        String iconResourceId = iconSourceId + (isSmall ? "_small" : "");
-
-        if (ModIconHandler.modResourceIconCache.containsKey(iconResourceId)) {
-            return ModIconHandler.modResourceIconCache.get(iconResourceId);
-        }
 
         String iconPath = null;
         if (metadata != null && metadata.logoFile != null && !metadata.logoFile.trim().isEmpty()) {
@@ -276,15 +274,6 @@ public class ForgeMod implements Mod {
     }
 
     @Override
-    public Map<String, Collection<String>> getContributors() {
-        Map<String, Collection<String>> result = new LinkedHashMap<String, Collection<String>>();
-        for (String c : contributors) {
-            result.put(c, Collections.singletonList("Contributor"));
-        }
-        return result;
-    }
-
-    @Override
     public SortedMap<String, Set<String>> getCredits() {
         SortedMap<String, Set<String>> credits = new TreeMap<String, Set<String>>();
         for (String author : authors) {
@@ -327,7 +316,7 @@ public class ForgeMod implements Mod {
 
     @Override
     public String getSource() {
-        return sources;
+        return null;
     }
 
     @Override
@@ -356,21 +345,6 @@ public class ForgeMod implements Mod {
     @Override
     public Map<String, String> getLinks() {
         return links;
-    }
-
-    @Override
-    public boolean isReal() {
-        return true;
-    }
-
-    @Override
-    public boolean getChildHasUpdate() {
-        return childHasUpdate;
-    }
-
-    @Override
-    public void setChildHasUpdate() {
-        this.childHasUpdate = true;
     }
 
     @Override

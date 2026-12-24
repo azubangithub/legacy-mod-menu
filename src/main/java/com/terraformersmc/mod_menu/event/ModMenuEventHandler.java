@@ -5,11 +5,13 @@ import com.terraformersmc.mod_menu.config.ModMenuConfig;
 import com.terraformersmc.mod_menu.gui.ModsScreen;
 import com.terraformersmc.mod_menu.gui.widget.UpdateCheckerTexturedButtonWidget;
 import com.terraformersmc.mod_menu.util.CompatUtils;
+import com.terraformersmc.mod_menu.util.ModernArtResourcePack;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiButton;
 import net.minecraft.client.gui.GuiIngameMenu;
 import net.minecraft.client.gui.GuiMainMenu;
 import net.minecraft.client.gui.GuiScreen;
+import net.minecraft.client.gui.GuiScreenResourcePacks;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.client.event.GuiScreenEvent;
@@ -49,6 +51,8 @@ public class ModMenuEventHandler {
             handleTitleScreen(screen, event.getButtonList());
         } else if (screen instanceof GuiIngameMenu && ModMenu.getConfig().modifyGameMenu) {
             handlePauseScreen(screen, event.getButtonList());
+        } else if (screen instanceof GuiScreenResourcePacks) {
+            ModernArtResourcePack.onInitResourcePacksGui((GuiScreenResourcePacks) screen);
         }
     }
 
@@ -128,11 +132,10 @@ public class ModMenuEventHandler {
                     realmsButton.x = screen.width / 2 - 100;
                     realmsButton.width = 200;
                 }
-                modsButton.visible = false;
                 buttons.remove(modsButton);
                 int buttonY = (realmsButton != null) ? realmsButton.y : (screen.height / 4 + 48 + 48);
                 buttons.add(new UpdateCheckerTexturedButtonWidget(6, screen.width / 2 + 104, buttonY, 20, 20,
-                        0, 0, 20, MODS_BUTTON_TEXTURE, 32, 64, screen));
+                        0, 0, 20, MODS_BUTTON_TEXTURE, 32, 64));
             }
         }
     }
@@ -157,11 +160,10 @@ public class ModMenuEventHandler {
                 if (optionsButton != null) {
                     optionsButton.width = 200;
                 }
-                modsButton.visible = false;
                 buttons.remove(modsButton);
                 int buttonY = (optionsButton != null) ? optionsButton.y : (screen.height / 4 + 96 + -16);
                 buttons.add(new UpdateCheckerTexturedButtonWidget(12, screen.width / 2 + 104, buttonY, 20, 20,
-                        0, 0, 20, MODS_BUTTON_TEXTURE, 32, 64, screen));
+                        0, 0, 20, MODS_BUTTON_TEXTURE, 32, 64));
             } else if (style == ModMenuConfig.GameMenuButtonStyle.INSERT) {
                 if (optionsButton != null) {
                     optionsButton.width = 200;

@@ -79,7 +79,7 @@ public class ModListEntry implements GuiListExtended.IGuiListEntry {
 
         if (!ModMenu.getConfig().hideBadges) {
             int badgeX = x + iconSize + 4 + client.fontRenderer.getStringWidth(trimmedName) + 4;
-            new ModBadgeRenderer(badgeX, y, x + listWidth, mod, list.getParent()).draw();
+            ModBadgeRenderer.draw(badgeX, y, x + listWidth, mod);
         }
 
         if (!ModMenu.getConfig().compactList) {
@@ -162,14 +162,16 @@ public class ModListEntry implements GuiListExtended.IGuiListEntry {
         Tuple<DynamicTexture, Dimension> icon = mod.getIcon(list.getIconHandler(), 64, false);
         if (icon != null && icon.getFirst() != null) {
             ResourceLocation loc = new ResourceLocation(ModMenu.MOD_ID, mod.getId() + "_icon");
-            client.getTextureManager().loadTexture(loc, icon.getFirst());
+            if (client.getTextureManager().getTexture(loc) != icon.getFirst()) {
+                client.getTextureManager().loadTexture(loc, icon.getFirst());
+            }
             this.iconLocation = new Tuple<ResourceLocation, Dimension>(loc, icon.getSecond());
             this.iconIsPlaceholder = false;
         } else {
             // Use the vanilla unknown pack texture — it's auto-loaded by the texture manager
             // on first bindTexture() call, so no manual DynamicTexture registration is needed.
             this.iconLocation = new Tuple<ResourceLocation, Dimension>(UNKNOWN_ICON, new Dimension(32, 32));
-            this.iconIsPlaceholder = true;
+            this.iconIsPlaceholder = list.getIconHandler().isFetchPending(mod.getId());
         }
     }
 

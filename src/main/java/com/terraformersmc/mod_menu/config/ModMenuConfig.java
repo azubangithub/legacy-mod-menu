@@ -8,6 +8,8 @@ import net.minecraftforge.common.config.Property;
 
 import java.io.File;
 import java.util.*;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 public class ModMenuConfig {
     public static final String CATEGORY_MAIN = "main";
@@ -30,19 +32,16 @@ public class ModMenuConfig {
     public boolean modifyTitleScreen = true;
     public boolean modifyGameMenu = true;
     public boolean configMode = false;
-    public boolean disableDragAndDrop = false;
-    public boolean useCatalogueIcon = true;
 
     public boolean showLibraries = false;
     public boolean hideModLinks = false;
     public boolean hideModLicense = false;
     public boolean hideBadges = false;
-    public List<String> hideBadge = new ArrayList<String>();
     public boolean hideModCredits = false;
-    public boolean hideConfigButtons = false;
     public boolean hideBadgeButtons = true;
     public boolean hideScreenTop = false;
     public List<String> hiddenMods = new ArrayList<String>();
+    private List<Pattern> hiddenModPatterns = Collections.emptyList();
     public List<String> hiddenConfigs = new ArrayList<String>();
     public boolean disableDefaultBadgesAll = false;
     public List<String> disableDefaultBadges = new ArrayList<String>();
@@ -121,21 +120,17 @@ public class ModMenuConfig {
         modifyTitleScreen = config.getBoolean("modify_title_screen", CATEGORY_MAIN, modifyTitleScreen, "Modifies title screen with custom mods button");
         modifyGameMenu = config.getBoolean("modify_game_menu", CATEGORY_MAIN, modifyGameMenu, "Modifies pause screen with custom mods button");
         configMode = config.getBoolean("config_mode", CATEGORY_MAIN, configMode, "Will only show mods with config available");
-        disableDragAndDrop = config.getBoolean("disable_drag_and_drop", CATEGORY_MAIN, disableDragAndDrop, "Disables drag and drop mods adding");
-        useCatalogueIcon = config.getBoolean("use_catalogue_icon", CATEGORY_MAIN, useCatalogueIcon, "Will use catalogue icon if present");
 
         showLibraries = config.getBoolean("show_libraries", CATEGORY_HIDE, showLibraries, "Shows mods with library badge");
         hideModLinks = config.getBoolean("hide_mod_links", CATEGORY_HIDE, hideModLinks, "Hides mod links");
         hideModLicense = config.getBoolean("hide_mod_license", CATEGORY_HIDE, hideModLicense, "Hides mod license");
         hideBadges = config.getBoolean("hide_badges", CATEGORY_HIDE, hideBadges, "Hides mod badges");
         hideModCredits = config.getBoolean("hide_mod_credits", CATEGORY_HIDE, hideModCredits, "Hides mod credits");
-        hideConfigButtons = config.getBoolean("hide_config_buttons", CATEGORY_HIDE, hideConfigButtons, "Hides config buttons");
         hideBadgeButtons = config.getBoolean("hide_badge_buttons", CATEGORY_HIDE, hideBadgeButtons, "Hides button which allows changing mod badge");
         hideScreenTop = config.getBoolean("hide_screen_top", CATEGORY_HIDE, hideScreenTop, "Hides search bar and moves mod icon up");
 
         hiddenMods = new ArrayList<String>(Arrays.asList(config.getStringList("hidden_mods", CATEGORY_HIDE, new String[0], "Add modid of the mod to hide it from the modlist")));
         hiddenConfigs = new ArrayList<String>(Arrays.asList(config.getStringList("hidden_configs", CATEGORY_HIDE, new String[0], "Add modid of the mod to hide its config")));
-        hideBadge = new ArrayList<String>(Arrays.asList(config.getStringList("hide_badge", CATEGORY_HIDE, new String[0], "Add id of the badge to hide it")));
         disableDefaultBadgesAll = config.getBoolean("disable_default_badges_all", CATEGORY_HIDE, disableDefaultBadgesAll, "Disable all default badges");
         disableDefaultBadges = new ArrayList<String>(Arrays.asList(config.getStringList("disable_default_badges", CATEGORY_HIDE, new String[0], "Disable default badges for specific mods")));
 
@@ -160,7 +155,22 @@ public class ModMenuConfig {
         onLoad();
     }
 
+    public List<Pattern> getHiddenModPatterns() {
+        return hiddenModPatterns;
+    }
+
     public void onLoad() {
+        List<Pattern> compiled = new ArrayList<Pattern>(hiddenMods.size());
+        for (String regex : hiddenMods) {
+            if (regex == null || regex.isEmpty()) continue;
+            try {
+                compiled.add(Pattern.compile(regex));
+            } catch (PatternSyntaxException e) {
+                ModMenu.LOGGER.warn("Ignoring invalid regex '{}' in hidden_mods: {}", regex, e.getMessage());
+            }
+        }
+        hiddenModPatterns = compiled;
+
         modBadges.clear();
         disabledModBadges.clear();
         for (String badge : rawModBadges) {
@@ -193,7 +203,6 @@ public class ModMenuConfig {
             }
         }
 
-        HashSet<String> modParentSet = new HashSet<String>();
         for (Map.Entry<String, List<String>> entry : parentsMap.entrySet()) {
             String parentId = entry.getKey();
             for (String childId : entry.getValue()) {
@@ -203,7 +212,6 @@ public class ModMenuConfig {
                 }
                 if (mod == null) continue;
 
-                modParentSet.clear();
                 Mod parent = ModMenu.MODS.get(parentId);
                 if (parent == null) {
                     parent = dummyParents.get(parentId);
@@ -213,8 +221,10 @@ public class ModMenuConfig {
                     dummyParents.put(parentId, parent);
                 }
 
-                ModMenu.ROOT_MODS.remove(mod.getId());
-                ModMenu.PARENT_MAP.put(parent, mod);
+                if (parent != mod && !ModMenu.PARENT_MAP.containsEntry(parent, mod)) {
+                    ModMenu.ROOT_MODS.remove(mod.getId());
+                    ModMenu.PARENT_MAP.put(parent, mod);
+                }
             }
         }
         ModMenu.MODS.putAll(dummyParents);
@@ -261,8 +271,6 @@ public class ModMenuConfig {
         config.get(CATEGORY_MAIN, "modify_title_screen", modifyTitleScreen).set(modifyTitleScreen);
         config.get(CATEGORY_MAIN, "modify_game_menu", modifyGameMenu).set(modifyGameMenu);
         config.get(CATEGORY_MAIN, "config_mode", configMode).set(configMode);
-        config.get(CATEGORY_MAIN, "disable_drag_and_drop", disableDragAndDrop).set(disableDragAndDrop);
-        config.get(CATEGORY_MAIN, "use_catalogue_icon", useCatalogueIcon).set(useCatalogueIcon);
         config.get(CATEGORY_MAIN, "mod_badges", new String[0]).set(rawModBadges.toArray(new String[0]));
         config.get(CATEGORY_MAIN, "mod_parents", new String[0]).set(modParents.toArray(new String[0]));
 
@@ -271,9 +279,7 @@ public class ModMenuConfig {
         config.get(CATEGORY_HIDE, "hide_mod_links", hideModLinks).set(hideModLinks);
         config.get(CATEGORY_HIDE, "hide_mod_license", hideModLicense).set(hideModLicense);
         config.get(CATEGORY_HIDE, "hide_badges", hideBadges).set(hideBadges);
-        config.get(CATEGORY_HIDE, "hide_badge", new String[0]).set(hideBadge.toArray(new String[0]));
         config.get(CATEGORY_HIDE, "hide_mod_credits", hideModCredits).set(hideModCredits);
-        config.get(CATEGORY_HIDE, "hide_config_buttons", hideConfigButtons).set(hideConfigButtons);
         config.get(CATEGORY_HIDE, "hide_badge_buttons", hideBadgeButtons).set(hideBadgeButtons);
         config.get(CATEGORY_HIDE, "hide_screen_top", hideScreenTop).set(hideScreenTop);
         config.get(CATEGORY_HIDE, "hidden_mods", new String[0]).set(hiddenMods.toArray(new String[0]));
